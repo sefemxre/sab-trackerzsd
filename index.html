@@ -110,8 +110,17 @@ if(!localStorage.getItem('brt_v2_reset_release_20261204')){
  data.owned={};
  localStorage.setItem('brt_v2_reset_release_20261204','1');
 }
-if(!Array.isArray(data.exceptions))data.exceptions=[];
 if(!data.categories.includes(data.active))data.active=data.categories[0];
+// Exceptions are stored separately for each category.
+// Migrate the old global exception list into the currently selected category only.
+if(Array.isArray(data.exceptions)){
+ const legacyExceptions=data.exceptions;
+ data.exceptions={};
+ if(legacyExceptions.length)data.exceptions[data.active]=legacyExceptions;
+}else if(!data.exceptions||typeof data.exceptions!=='object'){
+ data.exceptions={};
+}
+data.categories.forEach(c=>{if(!Array.isArray(data.exceptions[c]))data.exceptions[c]=[]});
 let activeRarity='all';
 function persist(){localStorage.setItem('brt_v2',JSON.stringify(data))}
 function toast(s){let t=document.getElementById('toast');t.textContent=s;t.style.display='block';setTimeout(()=>t.style.display='none',2300)}
@@ -119,19 +128,19 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 function key(cat,id){return cat+'::'+id}
 function render(){
  if(!data.categories.includes(data.active))data.active=data.categories[0]||'';
- // Exceptions are excluded from every normal category's progress denominator.
- // Their saved Owned state is kept, so unmarking an Exception restores its previous progress.
- let normalItems=data.items.filter(x=>!data.exceptions.includes(x.id));
+ // Exceptions affect only the selected category; saved Owned state is preserved.
+ const categoryExceptions=data.exceptions[data.active]||[];
+ let normalItems=data.items.filter(x=>!categoryExceptions.includes(x.id));
  let cats=document.getElementById('categories');cats.innerHTML=data.categories.map((c,i)=>{let catOwned=normalItems.filter(x=>data.owned[key(c,x.id)]).length;return `<button type="button" class="cat ${c===data.active?'active':''}" onclick="selectCatByIndex(${i})"><span>${esc(c)}</span><span class="count">${catOwned}/${normalItems.length}</span></button>`}).join('');
  let owned=normalItems.filter(x=>data.owned[key(data.active,x.id)]).length,total=normalItems.length,pct=total?Math.round(owned/total*100):0;
  document.getElementById('progressText').textContent=pct+'%';document.getElementById('progressBar').style.width=pct+'%';document.getElementById('ownedCount').textContent=owned;document.getElementById('totalCount').textContent=total;
  let tabs=document.getElementById('rarityTabs');
- tabs.innerHTML=[['all','All'],...rarities.map(r=>[r,r]),['exceptions','Exceptions']].map(([value,label])=>`<button class="${activeRarity===value?'active':''} ${value==='exceptions'?'exception-tab':''}" onclick="setRarity('${value}')">${label}${value==='exceptions'?' ('+data.exceptions.length+')':''}</button>`).join('');
+ tabs.innerHTML=[['all','All'],...rarities.map(r=>[r,r]),['exceptions','Exceptions']].map(([value,label])=>`<button class="${activeRarity===value?'active':''} ${value==='exceptions'?'exception-tab':''}" onclick="setRarity('${value}')">${label}${value==='exceptions'?' ('+categoryExceptions.length+')':''}</button>`).join('');
  let q=document.getElementById('search').value.toLowerCase(),st=document.getElementById('status').value,rar=activeRarity;
- let filtered=data.items.filter(x=>(x.name.toLowerCase().includes(q))&&(rar==='exceptions'?data.exceptions.includes(x.id):(!data.exceptions.includes(x.id)&&(rar==='all'||x.rarity===rar)))&&(st==='all'||(st==='owned'===!!data.owned[key(data.active,x.id)])));
+ let filtered=data.items.filter(x=>(x.name.toLowerCase().includes(q))&&(rar==='exceptions'?categoryExceptions.includes(x.id):(!categoryExceptions.includes(x.id)&&(rar==='all'||x.rarity===rar)))&&(st==='all'||(st==='owned'===!!data.owned[key(data.active,x.id)])));
  let root=document.getElementById('items');root.innerHTML='';
  if(!filtered.length){root.innerHTML='<div class="empty">No Brainrots found. Add one or paste your full list.</div>';return}
- (rar==='all'||rar==='exceptions'?rarities:[rar]).forEach(r=>{let group=filtered.filter(x=>x.rarity===r);if(!group.length)return;let h=document.createElement('div');h.className='rarity rarity-actions';h.innerHTML=`<span>${esc(r)}</span><span class="rarity-action-buttons"><button type="button" onclick="setRarityOwned('${r}',true)">✓ Check All</button><button type="button" onclick="setRarityOwned('${r}',false)">× Uncheck All</button><button type="button" onclick="copyRarityNames('${r}',true)">Copy Obtained</button><button type="button" onclick="copyRarityNames('${r}',false)">Copy Unobtained</button></span>`;root.appendChild(h);let grid=document.createElement('div');grid.className='cards';group.forEach(x=>{let is=!!data.owned[key(data.active,x.id)],card=document.createElement('div');let isException=data.exceptions.includes(x.id);card.className='card'+(is?' owned':'')+(isException?' exception':'');card.innerHTML=`<div class="pic">${x.image?`<img src="${x.image}" alt="">`:'No image'}</div><div class="cardbody"><div class="cardname">${esc(x.name)}</div><div class="raritytag">${esc(x.rarity)}</div><label class="ownedrow"><input type="checkbox" ${is?'checked':''}> ${is?'Owned':'Missing'}</label><div class="cardtools"><button class="edit">Edit</button><button class="exception ${isException?'exception-on':''}">${isException?'Unmark':'Exception'}</button><button type="button" class="danger delete" onclick="deleteBrainrot('${x.id}')">Delete</button></div></div>`;card.querySelector('input').onchange=e=>{data.owned[key(data.active,x.id)]=e.target.checked;persist();render()};card.querySelector('.edit').onclick=()=>editBrainrot(x.id);card.querySelector('.exception').onclick=()=>toggleException(x.id);grid.appendChild(card)});root.appendChild(grid)});
+ (rar==='all'||rar==='exceptions'?rarities:[rar]).forEach(r=>{let group=filtered.filter(x=>x.rarity===r);if(!group.length)return;let h=document.createElement('div');h.className='rarity rarity-actions';h.innerHTML=`<span>${esc(r)}</span><span class="rarity-action-buttons"><button type="button" onclick="setRarityOwned('${r}',true)">✓ Check All</button><button type="button" onclick="setRarityOwned('${r}',false)">× Uncheck All</button><button type="button" onclick="copyRarityNames('${r}',true)">Copy Obtained</button><button type="button" onclick="copyRarityNames('${r}',false)">Copy Unobtained</button></span>`;root.appendChild(h);let grid=document.createElement('div');grid.className='cards';group.forEach(x=>{let is=!!data.owned[key(data.active,x.id)],card=document.createElement('div');let isException=categoryExceptions.includes(x.id);card.className='card'+(is?' owned':'')+(isException?' exception':'');card.innerHTML=`<div class="pic">${x.image?`<img src="${x.image}" alt="">`:'No image'}</div><div class="cardbody"><div class="cardname">${esc(x.name)}</div><div class="raritytag">${esc(x.rarity)}</div><label class="ownedrow"><input type="checkbox" ${is?'checked':''}> ${is?'Owned':'Missing'}</label><div class="cardtools"><button class="edit">Edit</button><button class="exception ${isException?'exception-on':''}">${isException?'Unmark':'Exception'}</button><button type="button" class="danger delete" onclick="deleteBrainrot('${x.id}')">Delete</button></div></div>`;card.querySelector('input').onchange=e=>{data.owned[key(data.active,x.id)]=e.target.checked;persist();render()};card.querySelector('.edit').onclick=()=>editBrainrot(x.id);card.querySelector('.exception').onclick=()=>toggleException(x.id);grid.appendChild(card)});root.appendChild(grid)});
 }
 function setRarity(r){activeRarity=r;render()}
 
@@ -150,14 +159,15 @@ async function copyNamesToClipboard(names,successMessage,emptyMessage){
  }
 }
 function setRarityOwned(rarity,checked){
- const targets=data.items.filter(x=>x.rarity===rarity&&!data.exceptions.includes(x.id));
+ const categoryExceptions=data.exceptions[data.active]||[];
+  const targets=data.items.filter(x=>x.rarity===rarity&&!categoryExceptions.includes(x.id));
  targets.forEach(x=>{data.owned[key(data.active,x.id)]=checked});
  persist();render();
  toast(rarity+(checked?' checked':' unchecked'));
 }
 function copyRarityNames(rarity,obtained){
  const names=data.items
-  .filter(x=>x.rarity===rarity&&!data.exceptions.includes(x.id))
+  .filter(x=>x.rarity===rarity&&!(data.exceptions[data.active]||[]).includes(x.id))
   .filter(x=>!!data.owned[key(data.active,x.id)]===obtained)
   .map(x=>x.name);
  copyNamesToClipboard(names,
@@ -165,18 +175,22 @@ function copyRarityNames(rarity,obtained){
   'No '+(obtained?'obtained':'unobtained')+' '+rarity+' Brainrots');
 }
 
-function toggleException(id){data.exceptions=data.exceptions.includes(id)?data.exceptions.filter(x=>x!==id):[...data.exceptions,id];persist();render()}
+function toggleException(id){
+ const exceptions=data.exceptions[data.active]||(data.exceptions[data.active]=[]);
+ data.exceptions[data.active]=exceptions.includes(id)?exceptions.filter(x=>x!==id):[...exceptions,id];
+ persist();render();
+}
 function selectCat(c){if(!data.categories.includes(c))return;data.active=c;persist();render()}
 function selectCatByIndex(i){let c=data.categories[Number(i)];if(c!==undefined)selectCat(c)}
-function addCategory(){let n=prompt('New category name:');if(!n||!n.trim())return;n=n.trim();if(data.categories.some(c=>c.toLowerCase()===n.toLowerCase()))return alert('That category already exists.');data.categories.push(n);data.active=n;persist();render()}
-function renameCategory(){if(!data.active){alert('Select a category first.');return}let old=data.active,n=prompt('Rename category:',old);if(n===null)return;n=n.trim();if(!n){alert('Category name cannot be empty.');return}if(n.toLowerCase()===old.toLowerCase())return;if(data.categories.some(c=>c.toLowerCase()===n.toLowerCase())){alert('That category already exists.');return}data.categories=data.categories.map(c=>c===old?n:c);for(let item of data.items){let k=key(old,item.id);if(Object.prototype.hasOwnProperty.call(data.owned,k)){data.owned[key(n,item.id)]=data.owned[k];delete data.owned[k]}}data.active=n;persist();render();toast('Category renamed')}
-function removeCategory(){if(!data.active){alert('Select a category first.');return}if(data.categories.length<=1){alert('Keep at least one category.');return}let old=data.active;if(!confirm('Remove category "'+old+'"? The other categories will stay.'))return;data.categories=data.categories.filter(c=>c!==old);Object.keys(data.owned).forEach(k=>{if(k.startsWith(old+'::'))delete data.owned[k]});data.active=data.categories[0];persist();render();toast('Category removed')}
+function addCategory(){let n=prompt('New category name:');if(!n||!n.trim())return;n=n.trim();if(data.categories.some(c=>c.toLowerCase()===n.toLowerCase()))return alert('That category already exists.');data.categories.push(n);data.exceptions[n]=[];data.active=n;persist();render()}
+function renameCategory(){if(!data.active){alert('Select a category first.');return}let old=data.active,n=prompt('Rename category:',old);if(n===null)return;n=n.trim();if(!n){alert('Category name cannot be empty.');return}if(n.toLowerCase()===old.toLowerCase())return;if(data.categories.some(c=>c.toLowerCase()===n.toLowerCase())){alert('That category already exists.');return}data.categories=data.categories.map(c=>c===old?n:c);if(Array.isArray(data.exceptions[old])){data.exceptions[n]=data.exceptions[old];delete data.exceptions[old]}for(let item of data.items){let k=key(old,item.id);if(Object.prototype.hasOwnProperty.call(data.owned,k)){data.owned[key(n,item.id)]=data.owned[k];delete data.owned[k]}}data.active=n;persist();render();toast('Category renamed')}
+function removeCategory(){if(!data.active){alert('Select a category first.');return}if(data.categories.length<=1){alert('Keep at least one category.');return}let old=data.active;if(!confirm('Remove category "'+old+'"? The other categories will stay.'))return;data.categories=data.categories.filter(c=>c!==old);delete data.exceptions[old];Object.keys(data.owned).forEach(k=>{if(k.startsWith(old+'::'))delete data.owned[k]});data.active=data.categories[0];persist();render();toast('Category removed')}
 function openRoster(){document.getElementById('brainrotTitle').textContent='Add Brainrot';document.getElementById('brainName').value='';document.getElementById('brainImage').value='';fillRarity('COMMON');document.getElementById('brainrotModal').dataset.edit='';let pos=document.getElementById('brainPosition');pos.innerHTML='<option value="">At the end</option>'+data.items.map(x=>`<option value="${x.id}">Before: ${esc(x.name)}</option>`).join('');pos.value='';document.getElementById('positionField').style.display='grid';document.getElementById('brainrotModal').showModal()}
 function fillRarity(v){let s=document.getElementById('brainRarity');s.innerHTML=rarities.map(r=>`<option>${r}</option>`).join('');s.value=v}
 function closeModal(id){document.getElementById(id).close()}
 function saveBrainrot(){let name=document.getElementById('brainName').value.trim(),rarity=document.getElementById('brainRarity').value,id=document.getElementById('brainrotModal').dataset.edit;if(!name)return alert('Enter a name.');if(data.items.some(x=>x.name.toLowerCase()===name.toLowerCase()&&x.id!==id))return alert('That Brainrot already exists.');let file=document.getElementById('brainImage').files[0];let apply=image=>{if(id){let x=data.items.find(x=>x.id===id);x.name=name;x.rarity=rarity;if(image)x.image=image}else{let item={id:crypto.randomUUID(),name,rarity,image:image||''};let beforeId=document.getElementById('brainPosition').value;let index=beforeId?data.items.findIndex(x=>x.id===beforeId):-1;if(index<0)data.items.push(item);else data.items.splice(index,0,item)}persist();closeModal('brainrotModal');render()};if(file){let reader=new FileReader();reader.onload=()=>apply(reader.result);reader.readAsDataURL(file)}else apply(null)}
 function editBrainrot(id){let x=data.items.find(x=>x.id===id);document.getElementById('brainrotTitle').textContent='Edit Brainrot';document.getElementById('brainName').value=x.name;fillRarity(x.rarity);document.getElementById('brainImage').value='';document.getElementById('brainrotModal').dataset.edit=id;document.getElementById('positionField').style.display='none';document.getElementById('brainrotModal').showModal()}
-function deleteBrainrot(id){let x=data.items.find(item=>item.id===id);if(!x){alert('Brainrot not found. Refresh the tracker and try again.');return}if(!confirm('Delete "'+x.name+'" from every category?'))return;data.items=data.items.filter(item=>item.id!==id);data.exceptions=data.exceptions.filter(exceptionId=>exceptionId!==id);Object.keys(data.owned).forEach(k=>{if(k.endsWith('::'+id))delete data.owned[k]});persist();render();toast(x.name+' deleted')}
+function deleteBrainrot(id){let x=data.items.find(item=>item.id===id);if(!x){alert('Brainrot not found. Refresh the tracker and try again.');return}if(!confirm('Delete "'+x.name+'" from every category?'))return;data.items=data.items.filter(item=>item.id!==id);Object.keys(data.exceptions).forEach(cat=>{data.exceptions[cat]=data.exceptions[cat].filter(exceptionId=>exceptionId!==id)});Object.keys(data.owned).forEach(k=>{if(k.endsWith('::'+id))delete data.owned[k]});persist();render();toast(x.name+' deleted')}
 function openBulk(){document.getElementById('bulkModal').showModal()}
 function importRosterText(){let text=document.getElementById('bulkText').value;if(!text.trim())return;let current='COMMON',added=0;for(let raw of text.split(/\r?\n/)){let line=raw.trim();if(!line)continue;let heading=line.toUpperCase().replace(/[:\-]/g,'').trim();if(rarities.includes(heading)){current=heading;continue}let name=line.replace(/^[-•*]\s*/,'').replace(/^\d+[\.\)]\s*/,'').trim();if(!name||rarities.includes(name.toUpperCase()))continue;if(!data.items.some(x=>x.name.toLowerCase()===name.toLowerCase())){data.items.push({id:crypto.randomUUID(),name,rarity:current,image:''});added++}}persist();closeModal('bulkModal');render();toast(added+' Brainrots added')}
 function backup(){let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='brainrot-tracker-backup.json';a.click();URL.revokeObjectURL(a.href)}
