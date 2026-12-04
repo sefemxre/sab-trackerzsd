@@ -112,15 +112,22 @@ if(!localStorage.getItem('brt_v2_reset_release_20261204')){
 }
 if(!data.categories.includes(data.active))data.active=data.categories[0];
 // Exceptions are stored separately for each category.
-// Migrate the old global exception list into the currently selected category only.
-if(Array.isArray(data.exceptions)){
- const legacyExceptions=data.exceptions;
- data.exceptions={};
- if(legacyExceptions.length)data.exceptions[data.active]=legacyExceptions;
-}else if(!data.exceptions||typeof data.exceptions!=='object'){
- data.exceptions={};
+function normalizeExceptions(){
+ // Keep exceptions isolated by category. Older backups stored one global array;
+ // assign those legacy exceptions to the active category only.
+ if(Array.isArray(data.exceptions)){
+  const legacyExceptions=data.exceptions;
+  data.exceptions={};
+  const target=data.categories.includes(data.active)?data.active:data.categories[0];
+  if(target&&legacyExceptions.length)data.exceptions[target]=legacyExceptions;
+ }else if(!data.exceptions||typeof data.exceptions!=='object'){
+  data.exceptions={};
+ }
+ data.categories.forEach(c=>{
+  if(!Array.isArray(data.exceptions[c]))data.exceptions[c]=[];
+ });
 }
-data.categories.forEach(c=>{if(!Array.isArray(data.exceptions[c]))data.exceptions[c]=[]});
+normalizeExceptions();
 let activeRarity='all';
 function persist(){localStorage.setItem('brt_v2',JSON.stringify(data))}
 function toast(s){let t=document.getElementById('toast');t.textContent=s;t.style.display='block';setTimeout(()=>t.style.display='none',2300)}
@@ -131,7 +138,7 @@ function render(){
  // Exceptions affect only the selected category; saved Owned state is preserved.
  const categoryExceptions=data.exceptions[data.active]||[];
  let normalItems=data.items.filter(x=>!categoryExceptions.includes(x.id));
- let cats=document.getElementById('categories');cats.innerHTML=data.categories.map((c,i)=>{let catOwned=normalItems.filter(x=>data.owned[key(c,x.id)]).length;return `<button type="button" class="cat ${c===data.active?'active':''}" onclick="selectCatByIndex(${i})"><span>${esc(c)}</span><span class="count">${catOwned}/${normalItems.length}</span></button>`}).join('');
+ let cats=document.getElementById('categories');cats.innerHTML=data.categories.map((c,i)=>{const excluded=data.exceptions[c]||[];const itemsForCategory=data.items.filter(x=>!excluded.includes(x.id));const catOwned=itemsForCategory.filter(x=>data.owned[key(c,x.id)]).length;return `<button type="button" class="cat ${c===data.active?'active':''}" onclick="selectCatByIndex(${i})"><span>${esc(c)}</span><span class="count">${catOwned}/${itemsForCategory.length}</span></button>`}).join('');
  let owned=normalItems.filter(x=>data.owned[key(data.active,x.id)]).length,total=normalItems.length,pct=total?Math.round(owned/total*100):0;
  document.getElementById('progressText').textContent=pct+'%';document.getElementById('progressBar').style.width=pct+'%';document.getElementById('ownedCount').textContent=owned;document.getElementById('totalCount').textContent=total;
  let tabs=document.getElementById('rarityTabs');
@@ -176,8 +183,10 @@ function copyRarityNames(rarity,obtained){
 }
 
 function toggleException(id){
- const exceptions=data.exceptions[data.active]||(data.exceptions[data.active]=[]);
- data.exceptions[data.active]=exceptions.includes(id)?exceptions.filter(x=>x!==id):[...exceptions,id];
+ // Apply the exception only to the currently selected category.
+ const category=data.active;
+ const exceptions=data.exceptions[category]||(data.exceptions[category]=[]);
+ data.exceptions[category]=exceptions.includes(id)?exceptions.filter(x=>x!==id):[...exceptions,id];
  persist();render();
 }
 function selectCat(c){if(!data.categories.includes(c))return;data.active=c;persist();render()}
@@ -194,7 +203,7 @@ function deleteBrainrot(id){let x=data.items.find(item=>item.id===id);if(!x){ale
 function openBulk(){document.getElementById('bulkModal').showModal()}
 function importRosterText(){let text=document.getElementById('bulkText').value;if(!text.trim())return;let current='COMMON',added=0;for(let raw of text.split(/\r?\n/)){let line=raw.trim();if(!line)continue;let heading=line.toUpperCase().replace(/[:\-]/g,'').trim();if(rarities.includes(heading)){current=heading;continue}let name=line.replace(/^[-•*]\s*/,'').replace(/^\d+[\.\)]\s*/,'').trim();if(!name||rarities.includes(name.toUpperCase()))continue;if(!data.items.some(x=>x.name.toLowerCase()===name.toLowerCase())){data.items.push({id:crypto.randomUUID(),name,rarity:current,image:''});added++}}persist();closeModal('bulkModal');render();toast(added+' Brainrots added')}
 function backup(){let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='brainrot-tracker-backup.json';a.click();URL.revokeObjectURL(a.href)}
-function restore(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!Array.isArray(x.categories)||!Array.isArray(x.items))throw 0;data=x;persist();render();toast('Backup restored')}catch(_){alert('Invalid backup file.')}};r.readAsText(f);e.target.value=''}
+function restore(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!Array.isArray(x.categories)||!Array.isArray(x.items)||!x.categories.length)throw 0;data=x;if(!data.owned||typeof data.owned!=='object')data.owned={};if(!data.categories.includes(data.active))data.active=data.categories[0];normalizeExceptions();persist();render();toast('Backup restored')}catch(_){alert('Invalid backup file.')}};r.readAsText(f);e.target.value=''}
 
 render();
 </script></body></html>
